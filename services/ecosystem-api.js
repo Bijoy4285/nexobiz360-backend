@@ -460,7 +460,7 @@ return gs;
           pendingOrders += Number(one('SELECT COUNT(*) as cnt FROM store_orders' + scope + " AND status = 'pending'", sids, {}).cnt || 0);
           paidOrders += Number(one('SELECT COUNT(*) as cnt FROM store_orders' + scope + " AND payment_status = 'paid'", sids, {}).cnt || 0);
           unpaidOrders += Number(one('SELECT COUNT(*) as cnt FROM store_orders' + scope + " AND payment_status = 'unpaid'", sids, {}).cnt || 0);
-          var rev = one('SELECT COALESCE(SUM(total),0) as tr, COALESCE(SUM(subtotal),0) as ts, COALESCE(SUM(tax),0) as tt, COALESCE(SUM(discount),0) as td FROM store_orders' + scope, sids, {});
+          var rev = one('SELECT COALESCE(SUM(total),0) as tr, COALESCE(SUM(subtotal),0) as ts, COALESCE(SUM(tax),0) as tt, COALESCE(SUM(discount),0)as td FROM store_orders' + scope + " AND COALESCE(status,'') NOT IN ('void','cancelled')", sids, {});
           totalRevenue += Number(rev.tr || 0);
           totalSubtotal += Number(rev.ts || 0);
           totalTax += Number(rev.tt || 0);
