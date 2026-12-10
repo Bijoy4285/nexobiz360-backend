@@ -906,7 +906,26 @@ try {
       var costItemId = String(item.menu_item_id || '').slice(0, 60);
       costUpd.run(menuCostMap[costItemId] || 0, orderId, costItemId);
     });
-  } catch (costErr) { console.error('Order tip/cost columns failed:', costErr.message); }
+} catch (costErr) { console.error('Order tip/cost columns failed:', costErr.message); }
+if (orderStatusVal !== 'cancelled') {
+try {
+var rcpOrdStmt = db.prepare('SELECT * FROM production_recipes WHERE store_id = ? AND output_item_id = ? ORDER BY created_at DESC LIMIT 1');
+var rcpStockStmt = db.prepare('SELECT stock_qty FROM menu_items WHERE id = ? AND store_id = ?');
+body.items.forEach(function(rcpIt) {
+var rcpItemId = String(rcpIt.menu_item_id || '').slice(0, 60);
+var rcpRow = rcpOrdStmt.get(storeId, rcpItemId);
+if (!rcpRow) return;
+var rcpYield = Number(rcpRow.yield_qty) || 1;
+safeJson(rcpRow.ingredients_json, []).forEach(function(rcpIng) {
+var rcpUse = Number((Number(rcpIng.qty) * Number(rcpIt.qty) / rcpYield).toFixed(4));
+if (!isFinite(rcpUse) || rcpUse <= 0) return;
+var rcpIngStock = rcpStockStmt.get(String(rcpIng.item_id), storeId);
+if (!rcpIngStock || Number(rcpIngStock.stock_qty) < 0) return;
+adjustStock(storeId, String(rcpIng.item_id), -rcpUse, 'recipe_consume', { refType: 'order', refId: orderId, createdBy: 'auto', allowNegative: true, reason: 'Recipe use (order ' + orderId.slice(-6).toUpperCase() + ')' });
+});
+});
+} catch (rcpErr) { console.error('Recipe stock deduction failed:', rcpErr.message); }
+}
   var order = db.prepare('SELECT * FROM store_orders WHERE id = ?').get(orderId);
   order.items = db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(orderId);
 
