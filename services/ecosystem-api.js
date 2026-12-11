@@ -977,7 +977,24 @@ if (!skipNotif) {
       if (ordPatchPrev === 'void' && ordPatchStatus !== 'void') return json(res, 409, { error: 'Order is already void.' });
       db.prepare('UPDATE store_orders SET status=?, payment_status=?, updated_at=datetime(\'now\') WHERE id=?').run(ordPatchStatus, ordPatchPay, ordPatchId);
       ordPatchRow.status = ordPatchStatus;
-      ordPatchRow.payment_status = ordPatchPay;
+     ordPatchRow.payment_status = ordPatchPay;
+if (ordPatchStatus === 'void' && ordPatchPrev !== 'void') {
+try {
+var rsStoreId = ordPatchRow.store_id;
+var rsDone = db.prepare('SELECT id FROM inventory_history WHERE store_id = ? AND ref_type = ? AND ref_id = ? AND change_type = ? LIMIT 1').get(rsStoreId, 'order', ordPatchId, 'recipe_restore');
+if (!rsDone) {
+var rsRows = db.prepare('SELECT item_id, SUM(qty_before - qty_after) AS used FROM inventory_history WHERE store_id = ? AND ref_type = ? AND ref_id = ? AND change_type = ? GROUP BY item_id').all(rsStoreId, 'order', ordPatchId, 'recipe_consume');
+var rsStockStmt = db.prepare('SELECT stock_qty FROM menu_items WHERE id = ? AND store_id = ?');
+rsRows.forEach(function(rsRow) {
+var rsUsed = Number(rsRow.used);
+if (!isFinite(rsUsed) || rsUsed <= 0) return;
+var rsStock = rsStockStmt.get(String(rsRow.item_id), rsStoreId);
+if (!rsStock || Number(rsStock.stock_qty) < 0) return;
+adjustStock(rsStoreId, String(rsRow.item_id), Number(rsUsed.toFixed(4)), 'recipe_restore', { refType: 'order', refId: ordPatchId, createdBy: 'auto', reason: 'Recipe restore (void ' + ordPatchId.slice(-6).toUpperCase() + ')' });
+});
+}
+} catch (rsErr) { console.error('Recipe stock restore failed:', rsErr.message); }
+}
       if (ordPatchRow.customer_phone && ordPatchStatus !== 'void' && ordPatchStatus !== ordPatchPrev) queueMessage(db, ordPatchRow.store_id, 'whatsapp', ordPatchRow.customer_phone, 'Your order at ' + (ordPatchStore && ordPatchStore.name) + ' is now ' + ordPatchStatus + '.', 'order', ordPatchId);
       ordPatchRow.items = db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(ordPatchId);
       return json(res, 200, { ok: true, order: ordPatchRow });
