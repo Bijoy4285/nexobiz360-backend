@@ -925,6 +925,17 @@ adjustStock(storeId, String(rcpIng.item_id), -rcpUse, 'recipe_consume', { refTyp
 });
 });
 } catch (rcpErr) { console.error('Recipe stock deduction failed:', rcpErr.message); }
+try {
+var posStockStmt = db.prepare('SELECT stock_qty FROM menu_items WHERE id = ? AND store_id = ?');
+body.items.forEach(function(posIt) {
+var posItemId = String(posIt.menu_item_id || '').slice(0, 60);
+var posUse = Number(posIt.qty);
+if (!posItemId || !isFinite(posUse) || posUse <= 0) return;
+var posRow = posStockStmt.get(posItemId, storeId);
+if (!posRow || Number(posRow.stock_qty) < 0) return;
+adjustStock(storeId, posItemId, -posUse, 'pos_sale', { refType: 'order', refId: orderId, createdBy: 'auto', allowNegative: true, reason: 'POS sale (order ' + orderId.slice(-6).toUpperCase() + ')' });
+});
+} catch (posErr) { console.error('Item stock deduction failed:', posErr.message); }
 }
   var order = db.prepare('SELECT * FROM store_orders WHERE id = ?').get(orderId);
   order.items = db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(orderId);
@@ -994,6 +1005,21 @@ adjustStock(rsStoreId, String(rsRow.item_id), Number(rsUsed.toFixed(4)), 'recipe
 });
 }
 } catch (rsErr) { console.error('Recipe stock restore failed:', rsErr.message); }
+try {
+var psStoreId = ordPatchRow.store_id;
+var psDone = db.prepare('SELECT id FROM inventory_history WHERE store_id = ? AND ref_type = ? AND ref_id = ? AND change_type = ? LIMIT 1').get(psStoreId, 'order', ordPatchId, 'pos_restore');
+if (!psDone) {
+var psRows = db.prepare('SELECT item_id, SUM(qty_before - qty_after) AS used FROM inventory_history WHERE store_id = ? AND ref_type = ? AND ref_id = ? AND change_type = ? GROUP BY item_id').all(psStoreId, 'order', ordPatchId, 'pos_sale');
+var psStockStmt = db.prepare('SELECT stock_qty FROM menu_items WHERE id = ? AND store_id = ?');
+psRows.forEach(function(psRow) {
+var psUsed = Number(psRow.used);
+if (!isFinite(psUsed) || psUsed <= 0) return;
+var psStock = psStockStmt.get(String(psRow.item_id), psStoreId);
+if (!psStock || Number(psStock.stock_qty) < 0) return;
+adjustStock(psStoreId, String(psRow.item_id), Number(psUsed.toFixed(4)), 'pos_restore', { refType: 'order', refId: ordPatchId, createdBy: 'auto', reason: 'Order void restore (order ' + ordPatchId.slice(-6).toUpperCase() + ')' });
+});
+}
+} catch (psErr) { console.error('Item stock restore failed:', psErr.message); }
 }
       if (ordPatchRow.customer_phone && ordPatchStatus !== 'void' && ordPatchStatus !== ordPatchPrev) queueMessage(db, ordPatchRow.store_id, 'whatsapp', ordPatchRow.customer_phone, 'Your order at ' + (ordPatchStore && ordPatchStore.name) + ' is now ' + ordPatchStatus + '.', 'order', ordPatchId);
       ordPatchRow.items = db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(ordPatchId);
