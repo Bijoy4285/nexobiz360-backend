@@ -456,7 +456,7 @@ return gs;
         var one = function(sql, params, fallback) { try { var st = udb.prepare(sql); return st.get.apply(st, params) || fallback; } catch(e) { return fallback; } };
         var many = function(sql, params) { try { var st = udb.prepare(sql); return st.all.apply(st, params); } catch(e) { return []; } };
         try {
-          totalOrders += Number(one('SELECT COUNT(*) as cnt FROM store_orders' + scope, sids, {}).cnt || 0);
+totalOrders += Number(one('SELECT COUNT(*) as cnt FROM store_orders' + scope + " AND COALESCE(status,'') NOT IN ('void','cancelled')", sids, {}).cnt || 0);
           pendingOrders += Number(one('SELECT COUNT(*) as cnt FROM store_orders' + scope + " AND status = 'pending'", sids, {}).cnt || 0);
           paidOrders += Number(one('SELECT COUNT(*) as cnt FROM store_orders' + scope + " AND payment_status = 'paid'", sids, {}).cnt || 0);
           unpaidOrders += Number(one('SELECT COUNT(*) as cnt FROM store_orders' + scope + " AND payment_status = 'unpaid'", sids, {}).cnt || 0);
