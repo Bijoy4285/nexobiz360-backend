@@ -36,6 +36,21 @@ function parseBody(req) {
 
 function now() { return new Date().toISOString(); }
 
+function canManageStore(user, storeId) {
+  if (!user || !storeId) return false;
+  var isAdmin = authLib.isAdminEmail && authLib.isAdminEmail(user.email);
+  if (isAdmin) return true;
+  var d = ecoDbLib.getDb();
+  try {
+    var s = d.prepare('SELECT owner_id FROM stores WHERE id = ?').get(String(storeId));
+    if (!s) return false;
+    if (!s.owner_id) return true;
+    return String(s.owner_id) === String(user.id);
+  } finally {
+    d.close();
+  }
+}
+
 // ============ SSE (real-time push, no extra deps) ============
 // storeId -> array of open response objects. Customer PWA and owner dashboard
 // subscribe; checkout/confirm/flag events are pushed instantly.
@@ -390,6 +405,7 @@ function handleRoutes(urlPath, req, res, user, db, writeDb) {
     if (!user) return json(res, 401, { error: 'Unauthorized' });
     var storeId = urlPath.split('/').pop();
     var ecoDb = ecoDbLib.getDb();
+   if (!canManageStore(user, storeId)) { ecoDb.close(); return json(res, 403, { ok: false, error: 'Not your store' }); }
     var sessions = ecoDb.prepare('SELECT * FROM cart_sessions WHERE store_id = ? AND status IN (\'active\', \'pending_checkout\') ORDER BY last_scan_at DESC').all(storeId);
     var result = sessions.map(function(s) {
       var items = ecoDb.prepare('SELECT ci.*, mi.image_url FROM cart_items ci LEFT JOIN menu_items mi ON ci.product_id = mi.id WHERE ci.cart_session_id = ?').all(s.id);
@@ -414,7 +430,8 @@ function handleRoutes(urlPath, req, res, user, db, writeDb) {
       var ecoDb = ecoDbLib.getDb();
       var session = ecoDb.prepare('SELECT * FROM cart_sessions WHERE id = ?').get(cartId);
       if (!session) { ecoDb.close(); return json(res, 404, { ok: false, error: 'Cart not found' }); }
-      if (session.status !== 'pending_checkout') { ecoDb.close(); return json(res, 400, { ok: false, error: 'Cart not in pending_checkout status' }); }
+      if (!canManageStore(user, session.store_id)) { ecoDb.close(); return json(res, 403, { ok: false, error: 'Not your store' }); }
+      if (session.status !== 'pending_checkout') {ecoDb.close(); return json(res, 400, { ok: false, error: 'Cart not in pending_checkout status' }); }
 
       var items = ecoDb.prepare('SELECT * FROM cart_items WHERE cart_session_id = ?').all(cartId);
       if (items.length === 0) { ecoDb.close(); return json(res, 400, { ok: false, error: 'Cart is empty' }); }
@@ -495,6 +512,7 @@ function handleRoutes(urlPath, req, res, user, db, writeDb) {
       var ecoDb = ecoDbLib.getDb();
       var session = ecoDb.prepare('SELECT * FROM cart_sessions WHERE id = ?').get(cartId);
       if (!session) { ecoDb.close(); return json(res, 404, { ok: false, error: 'Cart not found' }); }
+if (!canManageStore(user, session.store_id)) { ecoDb.close(); return json(res, 403, { ok: false, error: 'Not your store' }); }
       var flagId = genId('flag');
       ecoDb.prepare('INSERT INTO security_flags (id, store_id, cart_session_id, reason, flagged_at, status) VALUES (?, ?, ?, ?, ?, \'open\')')
         .run(flagId, session.store_id, cartId, reason, now());
@@ -510,6 +528,7 @@ function handleRoutes(urlPath, req, res, user, db, writeDb) {
     if (!user) return json(res, 401, { error: 'Unauthorized' });
     var storeId = urlPath.split('/').pop();
     var ecoDb = ecoDbLib.getDb();
+   if (!canManageStore(user, storeId)) { ecoDb.close(); return json(res, 403, { ok: false, error: 'Not your store' }); }
     var flags = ecoDb.prepare('SELECT sf.*, cs.customer_phone, cs.customer_email, cs.created_at as session_created FROM security_flags sf LEFT JOIN cart_sessions cs ON sf.cart_session_id = cs.id WHERE sf.store_id = ? ORDER BY sf.flagged_at DESC').all(storeId);
     ecoDb.close();
     return json(res, 200, { ok: true, flags: flags });
@@ -521,7 +540,8 @@ function handleRoutes(urlPath, req, res, user, db, writeDb) {
     return (async function() {
       var flagId = urlPath.split('/').pop();
        var ecoDb = ecoDbLib.getDb();
-       var flag = ecoDb.prepare('SELECT store_id FROM security_flags WHERE id = ?').get(flagId);
+var flag = ecoDb.prepare('SELECT store_id FROM security_flags WHERE id = ?').get(flagId);
+       if (flag && !canManageStore(user, flag.store_id)) { ecoDb.close(); return json(res, 403, { ok: false, error: 'Not your store' }); }
        ecoDb.prepare('UPDATE security_flags SET status = \'resolved\', resolved_by = ?, resolved_at = ? WHERE id = ?')
          .run(user.email || user.id, now(), flagId);
        ecoDb.close();
@@ -535,6 +555,7 @@ function handleRoutes(urlPath, req, res, user, db, writeDb) {
     if (!user) return json(res, 401, { error: 'Unauthorized' });
     var storeId = urlPath.split('/').pop();
     var ecoDb = ecoDbLib.getDb();
+  if (!canManageStore(user, storeId)) { ecoDb.close(); return json(res, 403, { ok: false, error: 'Not your store' }); }
     var leads = ecoDb.prepare('SELECT * FROM supershop_customers WHERE store_id = ? ORDER BY last_seen_at DESC').all(storeId);
     ecoDb.close();
     return json(res, 200, { ok: true, leads: leads });
@@ -545,6 +566,7 @@ function handleRoutes(urlPath, req, res, user, db, writeDb) {
     if (!user) return json(res, 401, { error: 'Unauthorized' });
     var storeId = urlPath.split('/').pop();
     var ecoDb = ecoDbLib.getDb();
+    if (!canManageStore(user, storeId)) { ecoDb.close(); return json(res, 403, { ok: false, error: 'Not your store' }); }
     var orders = ecoDb.prepare('SELECT * FROM store_orders WHERE store_id = ? AND order_type = ? ORDER BY created_at DESC LIMIT 100').all(storeId, 'supershop');
     var result = orders.map(function(o) {
       var items = ecoDb.prepare('SELECT * FROM order_items WHERE order_id = ?').all(o.id);
@@ -559,6 +581,7 @@ function handleRoutes(urlPath, req, res, user, db, writeDb) {
     if (!user) return json(res, 401, { error: 'Unauthorized' });
     var storeId2 = urlPath.split('/').pop();
     var ecoDb2 = ecoDbLib.getDb();
+   if (!canManageStore(user, storeId2)) { ecoDb2.close(); return json(res, 403, { ok: false, error: 'Not your store' }); }
     var low = ecoDb2.prepare('SELECT id, name, barcode, stock_qty FROM menu_items WHERE store_id = ? AND stock_qty >= 0 AND stock_qty <= 5 ORDER BY stock_qty ASC').all(storeId2);
     ecoDb2.close();
     return json(res, 200, { ok: true, products: low });
@@ -573,6 +596,7 @@ function handleRoutes(urlPath, req, res, user, db, writeDb) {
       if (!storeId) return json(res, 400, { ok: false, error: 'storeId required' });
       if (!body.name || body.price === undefined) return json(res, 400, { ok: false, error: 'name and price required' });
       var ecoDb = ecoDbLib.getDb();
+     if (!canManageStore(user, storeId)) { ecoDb.close(); return json(res, 403, { ok: false, error: 'Not your store' }); }
       var itemId = genId('item');
       var regularPrice = (body.regular_price === undefined || body.regular_price === null || body.regular_price === '') ? -1 : Number(body.regular_price);
       ecoDb.prepare('INSERT INTO menu_items (id, store_id, name, description, price, image_url, barcode, stock_qty, is_available, is_visible_to_customers, regular_price, shelf_location, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -589,7 +613,8 @@ function handleRoutes(urlPath, req, res, user, db, writeDb) {
       var body = await parseBody(req);
       var ecoDb = ecoDbLib.getDb();
       var existing = ecoDb.prepare('SELECT * FROM menu_items WHERE id = ?').get(productId);
-      if (!existing) { ecoDb.close(); return json(res, 404, { ok: false, error: 'Product not found' }); }
+if (!existing) { ecoDb.close(); return json(res, 404, { ok: false, error: 'Product not found' }); }
+      if (!canManageStore(user, existing.store_id)) { ecoDb.close(); return json(res, 403, { ok: false, error: 'Not your store' }); }
       var fields = [];
       var vals = [];
       function set(col, v) { fields.push(col + ' = ?'); vals.push(v); }
@@ -617,6 +642,8 @@ function handleRoutes(urlPath, req, res, user, db, writeDb) {
     if (!user) return json(res, 401, { error: 'Unauthorized' });
     var productId = urlPath.split('/').pop();
     var ecoDbP = ecoDbLib.getDb();
+var prodRow = ecoDbP.prepare('SELECT store_id FROM menu_items WHERE id = ?').get(productId);
+    if (prodRow && !canManageStore(user, prodRow.store_id)) { ecoDbP.close(); return json(res, 403, { ok: false, error: 'Not your store' }); }
     ecoDbP.prepare('DELETE FROM menu_items WHERE id = ?').run(productId);
     ecoDbP.close();
     return json(res, 200, { ok: true });
