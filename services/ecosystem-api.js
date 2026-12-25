@@ -610,7 +610,10 @@ cat.items.forEach(function(it) { delete it.cost_price; });
         delete store.trial_until;
         delete store.entry_qr_token;
       delete store.checkout_qr_token;
-        delete store.settings_json;
+var pubSet = safeJson(store.settings_json, {});
+store.tax_rate = Math.max(0, Math.min(100, Number(pubSet.taxRate) || 0));
+store.service_rate = Math.max(0, Math.min(100, Number(pubSet.serviceCharge) || 0));
+delete store.settings_json;
       }
 
       try { store.gym_plans = db.prepare('SELECT * FROM gym_plans WHERE store_id = ? ORDER BY price ASC').all(storeId); } catch(e){ store.gym_plans = []; }
@@ -867,12 +870,21 @@ var menuPriceMap = Object.create(null);
   if (!isFinite(discount) || discount < 0) discount = 0;
   if (!isFinite(serviceAmount) || serviceAmount < 0) serviceAmount = 0;
   if (!isFinite(tax) || tax < 0) tax = 0;
-  if (!isOrderOwner) { discount = 0; tax = 0; serviceAmount = 0; taxRate = 0; }
+if (!isOrderOwner) {
+  discount = 0; tax = 0; serviceAmount = 0; taxRate = 0;
+  var custSet = safeJson(store.settings_json, {});
+  var custTaxPct = Number(custSet.taxRate);
+  var custSvcPct = Number(custSet.serviceCharge);
+  if (!isFinite(custTaxPct) || custTaxPct < 0 || custTaxPct > 100) custTaxPct = 0;
+  if (!isFinite(custSvcPct) || custSvcPct < 0 || custSvcPct > 100) custSvcPct = 0;
+  tax = Number((subtotal * custTaxPct / 100).toFixed(2));
+  serviceAmount = Number((subtotal * custSvcPct / 100).toFixed(2));
+}
   if (discount > subtotal) discount = subtotal;
   var combinedTax = tax + serviceAmount;
   var total = body.total !== undefined ? Number(body.total) : (subtotal - discount + combinedTax);
   if (!isFinite(total) || total < 0) total = (subtotal - discount + combinedTax);
-  if (!isOrderOwner) { total = subtotal; }
+  if (!isOrderOwner) { total = Number((subtotal + combinedTax).toFixed(2)); }
   var orderStatusVal = 'pending';
   var paymentStatusVal = 'unpaid';
   if (isOrderOwner) {
