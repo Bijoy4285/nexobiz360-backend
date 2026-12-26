@@ -979,7 +979,26 @@ if (!skipNotif) {
     }
 
     // ============ BOOKINGS ============
-   if (urlPath.match(/^\/api\/ecosystem\/orders\/[^/]+$/) && method === 'PATCH') {
+if (urlPath.match(/^\/api\/ecosystem\/order-status\/[^/]+\/[^/]+$/) && method === 'GET') {
+      var osParts = urlPath.split('/');
+      var osStoreKey = String(osParts[4] || '');
+      var osOrderId = String(osParts[5] || '');
+      if (publicRateLimited(req, 'ordstatus:' + osOrderId, 300, 60 * 60 * 1000)) return json(res, 429, { error: 'Too many requests. Please try again later.' });
+      var osStore = null;
+      var osRow = null;
+      try {
+        osStore = switchToStoreOwner(osStoreKey);
+        if (osStore) osRow = db.prepare('SELECT status, accepted_at FROM store_orders WHERE id = ? AND store_id = ?').get(osOrderId, osStore.id);
+      } catch (osErr) { osRow = null; }
+      if (!osRow) return json(res, 200, { ok: true, found: false });
+      var osSince = null;
+      if (osRow.accepted_at) {
+        var osT = Date.parse(String(osRow.accepted_at).replace(' ', 'T') + 'Z');
+        if (isFinite(osT)) osSince = Math.max(0, Math.floor((Date.now() - osT) / 1000));
+      }
+      return json(res, 200, { ok: true, found: true, status: osRow.status, seconds_since_accept: osSince });
+    }
+    if (urlPath.match(/^\/api\/ecosystem\/orders\/[^/]+$/) && method === 'PATCH') {
       var ordPatchId = urlPath.split('/').pop();
       var ordPatchRow = scanOne('SELECT o.* FROM store_orders o WHERE o.id = ?', [ordPatchId]);
       if (!ordPatchRow) return json(res, 404, { error: 'Order not found.' });
@@ -999,7 +1018,10 @@ if (!skipNotif) {
       }
       if (ordPatchPrev === 'void' && ordPatchStatus !== 'void') return json(res, 409, { error: 'Order is already void.' });
       db.prepare('UPDATE store_orders SET status=?, payment_status=?, updated_at=datetime(\'now\') WHERE id=?').run(ordPatchStatus, ordPatchPay, ordPatchId);
-      ordPatchRow.status = ordPatchStatus;
+ordPatchRow.status = ordPatchStatus;
+      if (ordPatchStatus !== ordPatchPrev && ['pending', 'cancelled', 'void'].indexOf(ordPatchStatus) === -1) {
+        try { db.prepare("UPDATE store_orders SET accepted_at = datetime('now') WHERE id = ? AND (accepted_at IS NULL OR accepted_at = '')").run(ordPatchId); } catch (acErr) { console.error('accepted_at set failed:', acErr.message); }
+      }
      ordPatchRow.payment_status = ordPatchPay;
 if (ordPatchStatus === 'void' && ordPatchPrev !== 'void') {
 try {
