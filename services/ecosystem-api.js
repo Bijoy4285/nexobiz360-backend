@@ -983,7 +983,7 @@ if (urlPath.match(/^\/api\/ecosystem\/order-status\/[^/]+\/[^/]+$/) && method ==
       var osParts = urlPath.split('/');
       var osStoreKey = String(osParts[4] || '');
       var osOrderId = String(osParts[5] || '');
-      if (publicRateLimited(req, 'ordstatus:' + osOrderId, 300, 60 * 60 * 1000)) return json(res, 429, { error: 'Too many requests. Please try again later.' });
+      if (publicRateLimited(req, 'ordstatus:' + osOrderId, 1200, 60 * 60 * 1000)) return json(res, 429, { error: 'Too many requests. Please try again later.' });
       var osStore = null;
       var osRow = null;
       try {
@@ -996,7 +996,13 @@ if (urlPath.match(/^\/api\/ecosystem\/order-status\/[^/]+\/[^/]+$/) && method ==
         var osT = Date.parse(String(osRow.accepted_at).replace(' ', 'T') + 'Z');
         if (isFinite(osT)) osSince = Math.max(0, Math.floor((Date.now() - osT) / 1000));
       }
-      return json(res, 200, { ok: true, found: true, status: osRow.status, seconds_since_accept: osSince });
+     var osPrep = 25;
+      try {
+        var osSet = safeJson(osStore.settings_json, {});
+        var osPm = Number(osSet.prepMinutes);
+        if (isFinite(osPm) && osPm >= 1 && osPm <= 240) osPrep = Math.round(osPm);
+      } catch (osPrepErr) { osPrep = 25; }
+      return json(res, 200, { ok: true, found: true, status: osRow.status, seconds_since_accept: osSince, prep_minutes: osPrep });
     }
     if (urlPath.match(/^\/api\/ecosystem\/orders\/[^/]+$/) && method === 'PATCH') {
       var ordPatchId = urlPath.split('/').pop();
