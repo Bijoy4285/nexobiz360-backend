@@ -213,7 +213,7 @@ function adjustStock(storeId, itemId, qtyChange, changeType, opts) {
     var rawStock = Number(item.stock_qty);
     if (isNaN(rawStock)) rawStock = -1;
     var qtyBefore = rawStock < 0 ? 0 : rawStock;
-    var qtyAfter = qtyBefore + qtyChange;
+var qtyAfter = Number((qtyBefore + qtyChange).toFixed(4));
     if (qtyAfter < 0) {
       if (!opts.allowNegative) return { error: 'insufficient_stock', available: qtyBefore };
       qtyAfter = 0;
