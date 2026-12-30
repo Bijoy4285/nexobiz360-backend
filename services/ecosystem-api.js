@@ -613,6 +613,8 @@ cat.items.forEach(function(it) { delete it.cost_price; });
 var pubSet = safeJson(store.settings_json, {});
 store.tax_rate = Math.max(0, Math.min(100, Number(pubSet.taxRate) || 0));
 store.service_rate = Math.max(0, Math.min(100, Number(pubSet.serviceCharge) || 0));
+store.qr_bkash = String(pubSet.bkashNumber || '').slice(0, 20);
+store.qr_nagad = String(pubSet.nagadNumber || '').slice(0, 20);
 delete store.settings_json;
       }
 
@@ -897,9 +899,12 @@ if (!isOrderOwner) {
     if (ps === 'unpaid' || ps === 'paid' || ps === 'partial') paymentStatusVal = ps;
   }
   var orderTypeVal = String(body.order_type || 'dine_in').slice(0, 20);
-  var paymentMethodVal = String(body.payment_method || 'cash').slice(0, 20);
+  var qrPayRaw = String(body.payment_method || '');
+var qrPayTrx = /^(bKash|Nagad) [A-Z0-9]{6,20}$/.test(qrPayRaw);
+var paymentMethodVal = isOrderOwner ? String(body.payment_method || 'cash').slice(0, 20) : (qrPayTrx ? qrPayRaw : 'Pay Later');
   var skipNotif = isOrderOwner ? Boolean(body.skip_notifications) : false;
-  var noteFinal = String(body.note || '');
+var noteFinal = String(body.note || '');
+if (!isOrderOwner && qrPayTrx) noteFinal = '[' + qrPayRaw + '] ' + noteFinal;
 if (body.tip && isFinite(Number(body.tip)) && Number(body.tip) > 0 && Number(body.tip) <= 100000000) noteFinal = '[tip:' + Number(body.tip).toFixed(2) + '] ' + noteFinal;
   if (serviceAmount > 0) noteFinal = '[service:' + serviceAmount.toFixed(2) + '] ' + noteFinal;
   var staffNameVal = String(body.staff_name || '');
