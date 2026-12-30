@@ -904,6 +904,7 @@ var qrPayTrx = /^(bKash|Nagad) [A-Z0-9]{6,20}$/.test(qrPayRaw);
 var paymentMethodVal = isOrderOwner ? String(body.payment_method || 'cash').slice(0, 20) : (qrPayTrx ? qrPayRaw : 'Pay Later');
   var skipNotif = isOrderOwner ? Boolean(body.skip_notifications) : false;
 var noteFinal = String(body.note || '');
+if (!isOrderOwner && qrPayTrx && db.prepare("SELECT id FROM store_orders WHERE store_id = ? AND instr(note, ?) > 0 AND status NOT IN ('void','cancelled') LIMIT 1").get(storeId, '[' + qrPayRaw + ']')) return json(res, 409, { error: 'This TrxID was already used.' });
 if (!isOrderOwner && qrPayTrx) noteFinal = '[' + qrPayRaw + '] ' + noteFinal;
 if (body.tip && isFinite(Number(body.tip)) && Number(body.tip) > 0 && Number(body.tip) <= 100000000) noteFinal = '[tip:' + Number(body.tip).toFixed(2) + '] ' + noteFinal;
   if (serviceAmount > 0) noteFinal = '[service:' + serviceAmount.toFixed(2) + '] ' + noteFinal;
