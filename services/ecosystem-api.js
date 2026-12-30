@@ -1031,7 +1031,9 @@ ordPatchRow.status = ordPatchStatus;
       if (ordPatchStatus !== ordPatchPrev && ['pending', 'cancelled', 'void'].indexOf(ordPatchStatus) === -1) {
         try { db.prepare("UPDATE store_orders SET accepted_at = datetime('now') WHERE id = ? AND (accepted_at IS NULL OR accepted_at = '')").run(ordPatchId); } catch (acErr) { console.error('accepted_at set failed:', acErr.message); }
       }
-     ordPatchRow.payment_status = ordPatchPay;
+   ordPatchRow.payment_status = ordPatchPay;
+var ordPatchMethod = String(body.payment_method || '').trim().slice(0, 30);
+if (ordPatchMethod) { db.prepare('UPDATE store_orders SET payment_method = ? WHERE id = ?').run(ordPatchMethod, ordPatchId); ordPatchRow.payment_method = ordPatchMethod; }
 if (ordPatchStatus === 'void' && ordPatchPrev !== 'void') {
 try {
 var rsStoreId = ordPatchRow.store_id;
