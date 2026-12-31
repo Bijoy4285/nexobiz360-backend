@@ -615,6 +615,7 @@ store.tax_rate = Math.max(0, Math.min(100, Number(pubSet.taxRate) || 0));
 store.service_rate = Math.max(0, Math.min(100, Number(pubSet.serviceCharge) || 0));
 store.qr_bkash = String(pubSet.bkashNumber || '').slice(0, 20);
 store.qr_nagad = String(pubSet.nagadNumber || '').slice(0, 20);
+store.currency_symbol = String(pubSet.currencySymbol || '').slice(0, 8);
 delete store.settings_json;
       }
 
