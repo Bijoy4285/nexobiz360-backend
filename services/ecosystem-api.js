@@ -937,13 +937,26 @@ body.items.forEach(function(rcpIt) {
 var rcpItemId = String(rcpIt.menu_item_id || '').slice(0, 60);
 var rcpRow = rcpOrdStmt.get(storeId, rcpItemId);
 if (!rcpRow) return;
-var rcpYield = Number(rcpRow.yield_qty) || 1;
-safeJson(rcpRow.ingredients_json, []).forEach(function(rcpIng) {
-var rcpUse = Number((Number(rcpIng.qty) * Number(rcpIt.qty) / rcpYield).toFixed(4));
+var rcpTotals = new Map();
+var rcpSteps = 0;
+(function rcpExpand(list, mult, seen) {
+list.forEach(function(g) {
+if (++rcpSteps > 2000) return;
+var gid = String(g.item_id);
+var need = Number(g.qty) * mult;
+if (!isFinite(need) || need <= 0) return;
+var sub = (seen.length < 6 && seen.indexOf(gid) === -1) ? rcpOrdStmt.get(storeId, gid) : null;
+var subList = sub ? safeJson(sub.ingredients_json, []) : [];
+if (subList.length) rcpExpand(subList, need / (Number(sub.yield_qty) || 1), seen.concat(gid));
+else if (gid !== rcpItemId) rcpTotals.set(gid, (rcpTotals.get(gid) || 0) + need);
+});
+})(safeJson(rcpRow.ingredients_json, []), Number(rcpIt.qty) / (Number(rcpRow.yield_qty) || 1), [rcpItemId]);
+rcpTotals.forEach(function(rcpTotal, rcpIngId) {
+var rcpUse = Number(rcpTotal.toFixed(4));
 if (!isFinite(rcpUse) || rcpUse <= 0) return;
-var rcpIngStock = rcpStockStmt.get(String(rcpIng.item_id), storeId);
+var rcpIngStock = rcpStockStmt.get(rcpIngId, storeId);
 if (!rcpIngStock || Number(rcpIngStock.stock_qty) < 0) return;
-adjustStock(storeId, String(rcpIng.item_id), -rcpUse, 'recipe_consume', { refType: 'order', refId: orderId, createdBy: 'auto', allowNegative: true, reason: 'Recipe use (order ' + orderId.slice(-6).toUpperCase() + ')' });
+adjustStock(storeId, rcpIngId, -rcpUse, 'recipe_consume', { refType: 'order', refId: orderId, createdBy: 'auto', allowNegative: true, reason: 'Recipe use (order ' + orderId.slice(-6).toUpperCase() + ')' });
 });
 });
 } catch (rcpErr) { console.error('Recipe stock deduction failed:', rcpErr.message); }
