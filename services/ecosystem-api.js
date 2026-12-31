@@ -765,6 +765,7 @@ var categoryId = body.category_id || null;
       db.prepare('INSERT INTO menu_items (id, store_id, category_id, name, description, price, image_url, is_available, barcode, stock_qty, cost_price, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
 .run(itemId, storeId, categoryId, String(body.name).slice(0, 200), String(body.description || '').slice(0, 2000), menuPostPrice, body.image_url || '', body.is_available !== undefined ? (body.is_available ? 1 : 0): 1, String(body.barcode || '').slice(0, 100), menuPostStock, menuPostCost, (isFinite(Number(body.sort_order)) && Number(body.sort_order)) || maxOrder);
 if (body.is_visible_to_customers !== undefined) db.prepare('UPDATE menu_items SET is_visible_to_customers = ? WHERE id = ?').run(body.is_visible_to_customers ? 1 : 0, itemId);
+if (body.unit !== undefined) db.prepare('UPDATE menu_items SET unit = ? WHERE id = ?').run(['kg','gram','litre','ml','pcs'].indexOf(String(body.unit)) > -1 ? String(body.unit) : '', itemId);
 return json(res, 201, { ok: true, item: db.prepare('SELECT * FROM menu_items WHERE id = ?').get(itemId) });
     }
 
@@ -817,6 +818,7 @@ if (body.stock_qty !== undefined) {
       }
 if (body.is_visible_to_customers !== undefined) existing.is_visible_to_customers = body.is_visible_to_customers ? 1 : 0;
 if (body.is_visible_to_customers !== undefined) db.prepare('UPDATE menu_items SET is_visible_to_customers = ? WHERE id = ?').run(body.is_visible_to_customers ? 1 : 0, itemId);
+if (body.unit !== undefined) db.prepare('UPDATE menu_items SET unit = ? WHERE id = ?').run(['kg','gram','litre','ml','pcs'].indexOf(String(body.unit)) > -1 ? String(body.unit) : '', itemId);
 db.prepare('UPDATE menu_items SET name=?, description=?, price=?, category_id=?, image_url=?, is_available=?, barcode=?, stock_qty=?, cost_price=? WHERE id=?')
         .run(existing.name, existing.description, existing.price, existing.category_id, existing.image_url, existing.is_available, existing.barcode || '', existing.stock_qty, existing.cost_price, itemId);
       return json(res, 200, { ok: true, item: existing });
