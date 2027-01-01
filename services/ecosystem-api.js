@@ -36,6 +36,26 @@ function canEnableModule(user, moduleKey, grantedModules) {
   return granted.indexOf(moduleKey) !== -1;
 }
 
+function cleanOptions(raw) {
+  var out = [];
+  var used = {};
+  (Array.isArray(raw) ? raw : []).slice(0, 10).forEach(function(g) {
+    if (!g) return;
+    var name = String(g.name || '').trim().slice(0, 40);
+    var opts = [];
+    (Array.isArray(g.options) ? g.options : []).slice(0, 30).forEach(function(o) {
+      if (!o) return;
+      var optName = String(o.name || '').trim().slice(0, 40);
+      if (!optName) return;
+      var id = String(o.id || '');
+      if (!/^[a-z0-9]{4,20}$/.test(id) || used[id]) id = 'o' + Math.random().toString(36).slice(2, 10);
+      used[id] = 1;
+      opts.push({ id: id, name: optName, price: Math.min(Math.max(Number(o.price) || 0, 0), 1000000), ing_id: String(o.ing_id || '').slice(0, 60), ing_qty: Math.min(Math.max(Number(o.ing_qty) || 0, 0), 1000000) });
+    });
+    if (name && opts.length) out.push({ name: name, single: g.single === true, options: opts });
+  });
+  return out.length ? JSON.stringify(out) : '';
+}
 function parseBody(req, maxBytes) {
   return new Promise(function(resolve, reject) {
     var body = '';
@@ -604,7 +624,14 @@ store.menu_categories = categories;
       if (!canManageStore(user, store)) {
         categories.forEach(function(cat) {
 cat.items = (cat.items || []).filter(function(it) { return it.is_visible_to_customers === undefined || it.is_visible_to_customers === null || Number(it.is_visible_to_customers) !== 0; });
-cat.items.forEach(function(it) { delete it.cost_price; });
+cat.items.forEach(function(it) {
+delete it.cost_price;
+if (it.options_json) {
+var pubOpts = safeJson(it.options_json, []);
+pubOpts.forEach(function(g) { (g.options || []).forEach(function(o) { delete o.ing_id; delete o.ing_qty; }); });
+it.options_json = JSON.stringify(pubOpts);
+}
+});
         });
         delete store.owner_id;
         delete store.trial_until;
@@ -766,6 +793,7 @@ var categoryId = body.category_id || null;
 .run(itemId, storeId, categoryId, String(body.name).slice(0, 200), String(body.description || '').slice(0, 2000), menuPostPrice, body.image_url || '', body.is_available !== undefined ? (body.is_available ? 1 : 0): 1, String(body.barcode || '').slice(0, 100), menuPostStock, menuPostCost, (isFinite(Number(body.sort_order)) && Number(body.sort_order)) || maxOrder);
 if (body.is_visible_to_customers !== undefined) db.prepare('UPDATE menu_items SET is_visible_to_customers = ? WHERE id = ?').run(body.is_visible_to_customers ? 1 : 0, itemId);
 if (body.unit !== undefined) db.prepare('UPDATE menu_items SET unit = ? WHERE id = ?').run(['kg','gram','litre','ml','pcs'].indexOf(String(body.unit)) > -1 ? String(body.unit) : '', itemId);
+if (body.options !== undefined) { var optClean = cleanOptions(body.options); db.prepare('UPDATE menu_items SET options_json = ? WHERE id = ?').run(optClean, itemId); if (typeof existing !== 'undefined' && existing) existing.options_json = optClean; }
 return json(res, 201, { ok: true, item: db.prepare('SELECT * FROM menu_items WHERE id = ?').get(itemId) });
     }
 
@@ -819,6 +847,7 @@ if (body.stock_qty !== undefined) {
 if (body.is_visible_to_customers !== undefined) existing.is_visible_to_customers = body.is_visible_to_customers ? 1 : 0;
 if (body.is_visible_to_customers !== undefined) db.prepare('UPDATE menu_items SET is_visible_to_customers = ? WHERE id = ?').run(body.is_visible_to_customers ? 1 : 0, itemId);
 if (body.unit !== undefined) db.prepare('UPDATE menu_items SET unit = ? WHERE id = ?').run(['kg','gram','litre','ml','pcs'].indexOf(String(body.unit)) > -1 ? String(body.unit) : '', itemId);
+if (body.options !== undefined) { var optClean = cleanOptions(body.options); db.prepare('UPDATE menu_items SET options_json = ? WHERE id = ?').run(optClean, itemId); if (typeof existing !== 'undefined' && existing) existing.options_json = optClean; }
 db.prepare('UPDATE menu_items SET name=?, description=?, price=?, category_id=?, image_url=?, is_available=?, barcode=?, stock_qty=?, cost_price=? WHERE id=?')
         .run(existing.name, existing.description, existing.price, existing.category_id, existing.image_url, existing.is_available, existing.barcode || '', existing.stock_qty, existing.cost_price, itemId);
       return json(res, 200, { ok: true, item: existing });
@@ -882,7 +911,9 @@ Object.keys(autoCost).forEach(function(k) { menuCostMap[k] = autoCost[k]; });
 } catch (autoErr) { console.error('Recipe cost calculation failed:', autoErr.message); }
   try { db.prepare('SELECT id, price FROM menu_items WHERE store_id = ?').all(storeId).forEach(function(r) { menuPriceMap[String(r.id)] = Number(r.price) || 0; }); } catch(e) {}
   var subtotal = 0;
-  for (var oi = 0; oi < body.items.length; oi++) {
+var optMap = Object.create(null);
+db.prepare('SELECT id, name, options_json FROM menu_items WHERE store_id = ?').all(storeId).forEach(function(r) { optMap[String(r.id)] = { name: r.name, groups: r.options_json ? safeJson(r.options_json, []) : [] }; });
+for (var oi = 0; oi < body.items.length; oi++) {
     var oItem = body.items[oi] || {};
     var oQty = Math.floor(Number(oItem.qty || 1));
     if (!isFinite(oQty) || oQty < 1 || oQty > 99) return json(res, 400, { error: 'Invalid quantity.' });
@@ -892,7 +923,32 @@ Object.keys(autoCost).forEach(function(k) { menuCostMap[k] = autoCost[k]; });
     subtotal += dbPrice * oQty;
     oItem.price = dbPrice;
     if (oItem.name !== undefined) oItem.name = String(oItem.name).slice(0, 120);
-    if (oItem.note !== undefined) oItem.note = String(oItem.note).slice(0, 300);
+if (oItem.note !== undefined) oItem.note = String(oItem.note).slice(0, 300);
+oItem._extra = [];
+oItem._extraCost = 0;
+var optInfo = optMap[String(oItem.menu_item_id || '')];
+if (optInfo && optInfo.groups.length) {
+var picked = Array.isArray(oItem.options) ? oItem.options.map(String) : [];
+var labels = [], addPrice = 0, matched = 0, optErr = '';
+optInfo.groups.forEach(function(g) {
+var sel = (g.options || []).filter(function(o) { return picked.indexOf(o.id) > -1; });
+if (g.single && sel.length !== 1) optErr = 'Please choose one: ' + g.name;
+sel.forEach(function(o) {
+matched++;
+labels.push(o.name);
+addPrice += Number(o.price) || 0;
+if (o.ing_id && Number(o.ing_qty) > 0) {
+oItem._extra.push({ item_id: o.ing_id, qty: Number(o.ing_qty) });
+oItem._extraCost += (menuCostMap[o.ing_id] || 0) * Number(o.ing_qty);
+}
+});
+});
+if (!optErr && matched !== picked.length) optErr = 'Options have changed. Please reload the menu.';
+if (optErr) return json(res, 400, { error: optErr });
+subtotal += addPrice * oQty;
+oItem.price = Number((dbPrice + addPrice).toFixed(4));
+if (labels.length) oItem.name = String(optInfo.name).slice(0, 120) + ' (' + labels.join(', ') + ')';
+}
   }
   var taxRate = Number(body.tax_rate || 0);
   if (!isFinite(taxRate) || taxRate < 0 || taxRate > 100) taxRate = 0;
@@ -943,7 +999,8 @@ if (body.tip && isFinite(Number(body.tip)) && Number(body.tip) > 0 && Number(bod
 
   var insertItem = db.prepare('INSERT INTO order_items (id, order_id, menu_item_id, name, price, qty, note) VALUES (?, ?, ?, ?, ?, ?, ?)');
   body.items.forEach(function(item) {
-    insertItem.run('oi_' + generateId(), orderId, String(item.menu_item_id || '').slice(0,60) || null, String(item.name || '').slice(0,120), Number(item.price || 0) || 0, Math.floor(Number(item.qty || 1)) || 1, String(item.note || '').slice(0,300));
+item._oid = 'oi_' + generateId();
+insertItem.run(item._oid, orderId, String(item.menu_item_id || '').slice(0,60) || null, String(item.name || '').slice(0,120), Number(item.price || 0) || 0, Math.floor(Number(item.qty || 1)) || 1, String(item.note || '').slice(0,300));
   });
 
 try {
@@ -952,7 +1009,7 @@ try {
     var costUpd = db.prepare('UPDATE order_items SET cost_price = ? WHERE order_id = ? AND menu_item_id = ?');
     body.items.forEach(function(item) {
       var costItemId = String(item.menu_item_id || '').slice(0, 60);
-      costUpd.run(menuCostMap[costItemId] || 0, orderId, costItemId);
+db.prepare('UPDATE order_items SET cost_price = ? WHERE id = ?').run((menuCostMap[costItemId] || 0) + (item._extraCost || 0), item._oid);
     });
 } catch (costErr) { console.error('Order tip/cost columns failed:', costErr.message); }
 if (orderStatusVal !== 'cancelled') {
@@ -962,7 +1019,7 @@ var rcpStockStmt = db.prepare('SELECT stock_qty FROM menu_items WHERE id = ? AND
 body.items.forEach(function(rcpIt) {
 var rcpItemId = String(rcpIt.menu_item_id || '').slice(0, 60);
 var rcpRow = rcpOrdStmt.get(storeId, rcpItemId);
-if (!rcpRow) return;
+if (!rcpRow && !(rcpIt._extra || []).length) return;
 var rcpTotals = new Map();
 var rcpSteps = 0;
 (function rcpExpand(list, mult, seen) {
@@ -976,7 +1033,7 @@ var subList = sub ? safeJson(sub.ingredients_json, []) : [];
 if (subList.length) rcpExpand(subList, need / (Number(sub.yield_qty) || 1), seen.concat(gid));
 else if (gid !== rcpItemId) rcpTotals.set(gid, (rcpTotals.get(gid) || 0) + need);
 });
-})(safeJson(rcpRow.ingredients_json, []), Number(rcpIt.qty) / (Number(rcpRow.yield_qty) || 1), [rcpItemId]);
+})((rcpRow ? safeJson(rcpRow.ingredients_json, []) : []).concat((rcpIt._extra || []).map(function(x) { return { item_id: x.item_id, qty: x.qty * (rcpRow ? (Number(rcpRow.yield_qty) || 1) : 1) }; })), Number(rcpIt.qty) / (rcpRow ? (Number(rcpRow.yield_qty) || 1) : 1), [rcpItemId]);
 rcpTotals.forEach(function(rcpTotal, rcpIngId) {
 var rcpUse = Number(rcpTotal.toFixed(4));
 if (!isFinite(rcpUse) || rcpUse <= 0) return;
