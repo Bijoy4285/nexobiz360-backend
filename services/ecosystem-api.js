@@ -1013,7 +1013,7 @@ if (urlPath.match(/^\/api\/ecosystem\/order-status\/[^/]+\/[^/]+$/) && method ==
       var osRow = null;
       try {
         osStore = switchToStoreOwner(osStoreKey);
-        if (osStore) osRow = db.prepare('SELECT status, accepted_at FROM store_orders WHERE id = ? AND store_id = ?').get(osOrderId, osStore.id);
+        if (osStore) osRow = db.prepare('SELECT status, accepted_at, prep_minutes FROM store_orders WHERE id = ? AND store_id = ?').get(osOrderId, osStore.id);
       } catch (osErr) { osRow = null; }
       if (!osRow) return json(res, 200, { ok: true, found: false });
       var osSince = null;
@@ -1024,7 +1024,7 @@ if (urlPath.match(/^\/api\/ecosystem\/order-status\/[^/]+\/[^/]+$/) && method ==
      var osPrep = 25;
       try {
         var osSet = safeJson(osStore.settings_json, {});
-        var osPm = Number(osSet.prepMinutes);
+var osPm = Number(osRow.prep_minutes) > 0 ? Number(osRow.prep_minutes) : Number(osSet.prepMinutes);
         if (isFinite(osPm) && osPm >= 1 && osPm <= 240) osPrep = Math.round(osPm);
       } catch (osPrepErr) { osPrep = 25; }
       return json(res, 200, { ok: true, found: true, status: osRow.status, seconds_since_accept: osSince, prep_minutes: osPrep });
@@ -1056,6 +1056,8 @@ ordPatchRow.status = ordPatchStatus;
    ordPatchRow.payment_status = ordPatchPay;
 var ordPatchMethod = String(body.payment_method || '').trim().slice(0, 30);
 if (ordPatchMethod) { db.prepare('UPDATE store_orders SET payment_method = ? WHERE id = ?').run(ordPatchMethod, ordPatchId); ordPatchRow.payment_method = ordPatchMethod; }
+var ordPatchPrep = Math.round(Number(body.prep_minutes));
+if (ordPatchPrep >= 1 && ordPatchPrep <= 240) db.prepare('UPDATE store_orders SET prep_minutes = ? WHERE id = ?').run(ordPatchPrep, ordPatchId);
 if (ordPatchStatus === 'void' && ordPatchPrev !== 'void') {
 try {
 var rsStoreId = ordPatchRow.store_id;
