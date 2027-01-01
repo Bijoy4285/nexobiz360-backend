@@ -855,7 +855,31 @@ var orderId = 'ord_' + generateId();
   if (body.items.length > 50) return json(res, 400, { error: 'Too many items.' });
 var menuPriceMap = Object.create(null);
   var menuCostMap = Object.create(null);
-  try { db.prepare('SELECT id, cost_price FROM menu_items WHERE store_id = ?').all(storeId).forEach(function(r) { menuCostMap[String(r.id)] = Number(r.cost_price) || 0; }); } catch(e) {}
+try { db.prepare('SELECT id, cost_price FROM menu_items WHERE store_id = ?').all(storeId).forEach(function(r) { menuCostMap[String(r.id)] = Number(r.cost_price) || 0; }); } catch(e) {}
+try {
+var autoStmt = db.prepare('SELECT * FROM production_recipes WHERE store_id = ? AND output_item_id = ? ORDER BY created_at DESC LIMIT 1');
+var autoCost = Object.create(null);
+body.items.forEach(function(it) {
+var aid = String((it && it.menu_item_id) || '').slice(0, 60);
+var row = autoStmt.get(storeId, aid);
+if (!row) return;
+var sum = 0, steps = 0, broken = false;
+(function walk(list, mult, seen) {
+list.forEach(function(g) {
+if (++steps > 2000) { broken = true; return; }
+var gid = String(g.item_id);
+var need = Number(g.qty) * mult;
+if (!isFinite(need) || need <= 0) return;
+var sub = (seen.length < 6 && seen.indexOf(gid) === -1) ? autoStmt.get(storeId, gid) : null;
+var subList = sub ? safeJson(sub.ingredients_json, []) : [];
+if (subList.length) walk(subList, need / (Number(sub.yield_qty) || 1), seen.concat(gid));
+else if (gid !== aid) { if (menuCostMap[gid] === undefined) broken = true; else sum += menuCostMap[gid] * need; }
+});
+})(safeJson(row.ingredients_json, []), 1 / (Number(row.yield_qty) || 1), [aid]);
+if (!broken && sum > 0) autoCost[aid] = Number(sum.toFixed(4));
+});
+Object.keys(autoCost).forEach(function(k) { menuCostMap[k] = autoCost[k]; });
+} catch (autoErr) { console.error('Recipe cost calculation failed:', autoErr.message); }
   try { db.prepare('SELECT id, price FROM menu_items WHERE store_id = ?').all(storeId).forEach(function(r) { menuPriceMap[String(r.id)] = Number(r.price) || 0; }); } catch(e) {}
   var subtotal = 0;
   for (var oi = 0; oi < body.items.length; oi++) {
